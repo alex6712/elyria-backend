@@ -68,10 +68,7 @@ class RedisRateLimiter:
         self._client = client
         self._key_secret = key_secret
 
-    @staticmethod
-    def _build_rate_limit_key(
-        operation: str, subject: str, *, key_secret: bytes
-    ) -> str:
+    def _build_rate_limit_key(self, operation: str, subject: str) -> str:
         """Сформировать Redis-ключ счётчика запросов.
 
         Название операции включается в ключ в открытом виде, чтобы
@@ -86,8 +83,6 @@ class RedisRateLimiter:
             Обозначение ограничиваемой операции.
         subject : str
             Обозначение источника запроса.
-        key_secret : bytes
-            Секретный ключ подписи идентификатора источника.
 
         Returns
         -------
@@ -116,7 +111,7 @@ class RedisRateLimiter:
             )
 
         digest = hmac.new(
-            key_secret, normalized_subject.encode("utf-8"), hashlib.sha256
+            self._key_secret, normalized_subject.encode("utf-8"), hashlib.sha256
         ).hexdigest()
 
         return _RATE_LIMIT_KEY_PREFIX + _RATE_LIMIT_KEY_SEPARATOR.join(
@@ -195,9 +190,7 @@ class RedisRateLimiter:
                 + f"limit={limit}, window_seconds={window_seconds}"
             )
 
-        redis_key = self._build_rate_limit_key(
-            operation, subject, key_secret=self._key_secret
-        )
+        redis_key = self._build_rate_limit_key(operation, subject)
 
         async with self._client.pipeline(transaction=True) as pipeline:
             _ = pipeline.set(redis_key, 0, ex=window_seconds, nx=True)
