@@ -3,9 +3,14 @@ import hmac
 import re
 
 from redis.asyncio import Redis as AsyncRedis
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from src.shared.application.dto import RateLimitDecision
-from src.shared.application.exceptions import InvalidRateLimitParametersError
+from src.shared.application.exceptions import (
+    InvalidRateLimitParametersError,
+    StorageUnavailableError,
+)
 
 _RATE_LIMIT_KEY_PREFIX = "rate-limit:"
 """Префикс Redis-ключа ограничителя частоты запросов."""
@@ -62,6 +67,11 @@ class RedisRateLimiter:
     Смена ``key_secret`` обесценивает все существующие счётчики:
     источники получают полное окно заново. Вращение секрета
     допустимо и не требует пересоздания самих счётчиков.
+
+    Транспортные ошибки Redis (отсутствие соединения и таймауты)
+    транслируются в ``StorageUnavailableError``. Прочие ошибки
+    драйвера свидетельствуют о дефекте кода или конфигурации
+    и пробрасываются без преобразования.
     """
 
     def __init__(self, client: AsyncRedis, *, key_secret: bytes) -> None:
@@ -183,6 +193,10 @@ class RedisRateLimiter:
             положительными целыми числами, ``operation`` не
             соответствует допустимому формату либо ``operation``
             или ``subject`` пусты.
+        StorageUnavailableError
+            Если хранилище счётчиков недоступно: не удалось
+            установить соединение с Redis или истёк таймаут
+            операции.
         """
         if limit <= 0 or window_seconds <= 0:
             raise InvalidRateLimitParametersError(
@@ -192,12 +206,15 @@ class RedisRateLimiter:
 
         redis_key = self._build_rate_limit_key(operation, subject)
 
-        async with self._client.pipeline(transaction=True) as pipeline:
-            _ = pipeline.set(redis_key, 0, ex=window_seconds, nx=True)
-            _ = pipeline.incr(redis_key)
-            _ = pipeline.ttl(redis_key)
+        try:
+            async with self._client.pipeline(transaction=True) as pipeline:
+                _ = pipeline.set(redis_key, 0, ex=window_seconds, nx=True)
+                _ = pipeline.incr(redis_key)
+                _ = pipeline.ttl(redis_key)
 
-            _, count, ttl = await pipeline.execute()
+                _, count, ttl = await pipeline.execute()
+        except (RedisConnectionError, RedisTimeoutError) as e:
+            raise StorageUnavailableError("Rate limit storage is unavailable.") from e
 
         window_remaining = self._resolve_window_remaining(
             ttl, window_seconds=window_seconds

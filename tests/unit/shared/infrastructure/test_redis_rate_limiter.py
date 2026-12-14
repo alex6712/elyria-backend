@@ -7,10 +7,17 @@ from typing import cast
 
 import pytest
 from redis.asyncio import Redis as AsyncRedis
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import DataError as RedisDataError
+from redis.exceptions import ResponseError as RedisResponseError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
-from src.shared.application.exceptions import InvalidRateLimitParametersError
+from src.shared.application.exceptions import (
+    InvalidRateLimitParametersError,
+    StorageUnavailableError,
+)
 from src.shared.infrastructure.adapters.persistence import RedisRateLimiter
-from tests.fakes.redis import FakeRedisClient
+from tests.fakes.redis import FailingRedisClient, FakeRedisClient
 
 _LIMIT = 5
 _WINDOW_SECONDS = 3600
@@ -467,3 +474,55 @@ class TestRedisRateLimiterLimitOne:
 
         assert first.allowed is True
         assert second.allowed is False
+
+
+class TestRedisRateLimiterStorageUnavailable:
+    """Поведение при недоступности хранилища счётчиков."""
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            RedisConnectionError("Connection refused."),
+            RedisTimeoutError("Timeout reading from Redis."),
+        ],
+        ids=["connection", "timeout"],
+    )
+    async def test_transport_error_becomes_storage_unavailable(
+        self, error: Exception
+    ) -> None:
+        client = FailingRedisClient(error)
+        limiter = RedisRateLimiter(cast(AsyncRedis, client), key_secret=_KEY_SECRET)
+
+        with pytest.raises(StorageUnavailableError) as exc_info:
+            _ = await limiter.acquire(
+                "email-verify",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            )
+
+        assert exc_info.value.__cause__ is error
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            RedisResponseError("WRONGTYPE Operation against a key."),
+            RedisDataError("Invalid argument type."),
+        ],
+        ids=["response", "data"],
+    )
+    async def test_non_transport_error_propagates_unchanged(
+        self, error: Exception
+    ) -> None:
+        client = FailingRedisClient(error)
+        limiter = RedisRateLimiter(cast(AsyncRedis, client), key_secret=_KEY_SECRET)
+
+        with pytest.raises(type(error)) as exc_info:
+            _ = await limiter.acquire(
+                "email-verify",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            )
+
+        assert exc_info.value is error

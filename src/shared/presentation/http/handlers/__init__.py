@@ -15,6 +15,9 @@ from src.shared.presentation.http.handlers.client.unprocessable_content import (
 from src.shared.presentation.http.handlers.server.internal_server_error import (
     register as _register_internal_server_error_handlers,
 )
+from src.shared.presentation.http.handlers.server.service_unavailable import (
+    register as _register_service_unavailable_handlers,
+)
 
 
 def register_exception_handlers(app: FastAPI) -> None:
@@ -23,8 +26,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     Регистрирует обработчики исключений, общих для всех bounded
     contexts: конфликт оптимистичной блокировки (409), превышение
     лимита частоты запросов (429), ошибки проверки токенов (401),
-    ошибки валидации запроса (422) и непредвиденные ошибки
-    сервера (500).
+    ошибки валидации запроса (422), недоступность внешнего
+    хранилища (503) и непредвиденные ошибки сервера (500).
 
     Parameters
     ----------
@@ -36,6 +39,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     _register_too_many_requests_handlers(app)
     _register_unauthorized_handlers(app)
     _register_unprocessable_content_handlers(app)
+    _register_service_unavailable_handlers(app)
     _register_internal_server_error_handlers(app)
 
 
