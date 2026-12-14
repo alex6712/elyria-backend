@@ -44,7 +44,7 @@ _Web-клиент: [Elyria Web](https://github.com/alex6712/elyria-web)._
 - **Docker Engine** >= 23.0
   * Требуется установленный компонент **docker-compose-plugin** >= 2.20.0
   * Сборка требует включенного режима BuildKit (DOCKER_BUILDKIT=1 или настройки "features": {"buildkit": true} в файле $HOME/.docker/config.json)
-- **Python** >= 3.14 (для локальной разработки)
+- **Python** >= 3.15 (для локальной разработки)
 - **OpenSSL** >= 3.1.7
 
 ### Запуск в Docker

@@ -12,7 +12,7 @@
 
 ## Пакетный менеджер
 
-- Проект управляется через `uv` (`pyproject.toml`, `uv.lock`, `.python-version` — Python 3.14);
+- Проект управляется через `uv` (`pyproject.toml`, `uv.lock`, `.python-version` — Python 3.15);
 - установка зависимостей — `make sync`;
 - выполнение команд — через `uv run <команда>`.
 
