@@ -310,7 +310,6 @@ types-aiobotocore-s3==3.10.0
 typing-extensions==4.16.0
     # via
     #   alembic
-    #   anyio
     #   fastapi
     #   opentelemetry-api
     #   opentelemetry-exporter-otlp-proto-http
