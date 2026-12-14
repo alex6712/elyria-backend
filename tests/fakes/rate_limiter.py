@@ -4,7 +4,10 @@
 вызовы, не обращаясь к реальному хранилищу счётчиков.
 """
 
-from src.shared.application.dto import RateLimitDecision
+from collections.abc import Sequence
+
+from src.shared.application.dto import RateLimitCheck, RateLimitDecision
+from src.shared.application.exceptions import InvalidRateLimitParametersError
 
 
 class FakeRateLimiter:
@@ -18,9 +21,10 @@ class FakeRateLimiter:
     ----------
     calls : list[str]
         Обозначения источников запросов, по которым были выполнены
-        вызовы, в порядке вызова.
+        вызовы, в порядке вызова. Для набора проверок источники
+        добавляются в порядке проверок.
     is_allowed_result : bool
-        Значение поля ``allowed`` в возвращаемом решении.
+        Значение поля ``allowed`` в возвращаемых решениях.
     """
 
     def __init__(self, is_allowed_result: bool = True) -> None:
@@ -29,24 +33,27 @@ class FakeRateLimiter:
 
     async def acquire(
         self,
-        operation: str,  # noqa: ARG002
+        operation: str,
         subject: str,
         *,
         limit: int,
         window_seconds: int,
+        scope: str = "default",
     ) -> RateLimitDecision:
         """Зарегистрировать вызов и вернуть настроенное решение.
 
         Parameters
         ----------
         operation : str
-            Обозначение ограничиваемой операции (не используется фейком).
+            Обозначение ограничиваемой операции.
         subject : str
-            Обозначение источника запроса (не используется фейком).
+            Обозначение источника запроса.
         limit : int
             Лимит.
         window_seconds : int
             Продолжительность окна.
+        scope : str, optional
+            Обозначение размерности проверки. По умолчанию ``default``.
 
         Returns
         -------
@@ -54,12 +61,68 @@ class FakeRateLimiter:
             Решение с ``allowed``, равным ``is_allowed_result``,
             и ``retry_after``, равным 60 секундам при отказе.
         """
-        self.calls.append(subject)
+        return await self.acquire_many(
+            operation,
+            (
+                RateLimitCheck(
+                    scope=scope,
+                    subject=subject,
+                    limit=limit,
+                    window_seconds=window_seconds,
+                ),
+            ),
+        )
 
-        return RateLimitDecision(
-            allowed=self.is_allowed_result,
-            limit=limit,
-            remaining=limit - 1 if self.is_allowed_result else 0,
-            retry_after=0 if self.is_allowed_result else 60,
-            reset_after=window_seconds,
+    async def acquire_many(
+        self,
+        operation: str,  # noqa: ARG002
+        checks: Sequence[RateLimitCheck],
+    ) -> RateLimitDecision:
+        """Зарегистрировать набор вызовов и вернуть настроенное решение.
+
+        Parameters
+        ----------
+        operation : str
+            Обозначение ограничиваемой операции (не используется
+            фейком).
+        checks : Sequence[RateLimitCheck]
+            Проверки, по которым нужно вернуть решение.
+
+        Returns
+        -------
+        RateLimitDecision
+            Решение решающей проверки в соответствии с контрактом
+            порта.
+
+        Raises
+        ------
+        InvalidRateLimitParametersError
+            Если набор проверок пуст.
+        """
+        if not checks:
+            raise InvalidRateLimitParametersError(
+                "At least one rate limit check is required."
+            )
+
+        self.calls.extend(check.subject for check in checks)
+
+        decisions = tuple(
+            RateLimitDecision(
+                allowed=self.is_allowed_result,
+                limit=check.limit,
+                remaining=check.limit - 1 if self.is_allowed_result else 0,
+                retry_after=0 if self.is_allowed_result else 60,
+                reset_after=check.window_seconds,
+            )
+            for check in checks
+        )
+
+        denied = [decision for decision in decisions if not decision.allowed]
+
+        if denied:
+            return max(denied, key=lambda decision: decision.retry_after)
+
+        return min(
+            decisions,
+            key=lambda decision: (decision.remaining, -decision.reset_after),
         )
