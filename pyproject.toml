@@ -3,7 +3,7 @@ name = "elyria-backend"
 version = "0.5.1"
 description = "Приватное цифровое пространство для пары: медиаархив воспоминаний, записки и мини-игры."
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 dependencies = [
     "aioboto3>=15.5.0",
     "alembic>=1.18.5",
@@ -42,7 +42,7 @@ markers = [
 ]
 
 [tool.ruff]
-target-version = "py314"
+target-version = "py315"
 line-length = 88
 extend-exclude = ["./alembic/"]
 
