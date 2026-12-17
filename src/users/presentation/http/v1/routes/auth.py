@@ -3,7 +3,17 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, Request, Response, status
 
+from src.shared.presentation.http import APICode
 from src.shared.presentation.http.dependencies import AccessTokenDependency
+from src.shared.presentation.http.handlers.client.too_many_requests import (
+    RETRY_AFTER_HEADER,
+    X_RATE_LIMIT_LIMIT_HEADER,
+    X_RATE_LIMIT_REMAINING_HEADER,
+)
+from src.shared.presentation.http.schemas import (
+    StandardResponse,
+    ValidationErrorResponse,
+)
 from src.users.application.dto.commands import (
     ChangePasswordCommand,
     LoginCommand,
@@ -50,16 +60,126 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
         При успешной аутентификации система создаёт новую сессию,
         возвращает access-токен в теле ответа и устанавливает
-        HttpOnly-cookie с refresh-токеном.
+        HttpOnly-cookie с refresh-токеном. В ответе также передаются
+        заголовки ``X-Rate-Limit-Limit`` и ``X-Rate-Limit-Remaining``
+        для решающей проверки ограничителя частоты.
+
+        Попытка входа учитывается ограничителем частоты по источнику
+        запроса, учётной записи и их паре. При исчерпании лимита
+        возвращается ответ 429 с заголовками ``X-Rate-Limit-Limit``,
+        ``X-Rate-Limit-Remaining`` и ``Retry-After``. Если хранилище
+        счётчиков недоступно, возвращается ответ 503.
 
         В случае ошибки (неверные учётные данные, неактивная учётная
         запись или несоответствие данных требованиям) возвращается
         соответствующий HTTP-код и сообщение об ошибке.
     """),
     response_description="Успешная аутентификация",
+    responses={
+        status.HTTP_200_OK: {
+            "model": LoginResponse,
+            "description": "Успешная аутентификация.",
+            "headers": {
+                X_RATE_LIMIT_LIMIT_HEADER: {
+                    "description": "Максимальное количество попыток входа в окне.",
+                    "schema": {"type": "integer"},
+                },
+                X_RATE_LIMIT_REMAINING_HEADER: {
+                    "description": "Количество попыток, доступных в текущем окне.",
+                    "schema": {"type": "integer"},
+                },
+            },
+        },
+        status.HTTP_401_UNAUTHORIZED: {
+            "model": StandardResponse,
+            "description": "Неверное имя пользователя или пароль.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "code": APICode.INCORRECT_USERNAME_PASSWORD,
+                        "detail": "Incorrect username or password.",
+                    }
+                }
+            },
+        },
+        status.HTTP_403_FORBIDDEN: {
+            "model": StandardResponse,
+            "description": "Учётная запись пользователя деактивирована.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "code": APICode.INACTIVE_USER,
+                        "detail": (
+                            "User 3fa85f64-5717-4562-b3fc-2c963f66afa6 is inactive"
+                        ),
+                    }
+                }
+            },
+        },
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "model": ValidationErrorResponse,
+            "description": "Данные запроса не соответствуют требованиям.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "code": APICode.VALIDATION_ERROR,
+                        "detail": [
+                            {
+                                "type": "string_too_short",
+                                "loc": ["body", "password"],
+                                "msg": "String should have at least 15 characters",
+                                "input": "short",
+                            }
+                        ],
+                    }
+                }
+            },
+        },
+        status.HTTP_429_TOO_MANY_REQUESTS: {
+            "model": StandardResponse,
+            "description": "Превышен лимит попыток входа.",
+            "headers": {
+                X_RATE_LIMIT_LIMIT_HEADER: {
+                    "description": "Максимальное количество попыток входа в окне.",
+                    "schema": {"type": "integer"},
+                },
+                X_RATE_LIMIT_REMAINING_HEADER: {
+                    "description": "Количество попыток, доступных в текущем окне.",
+                    "schema": {"type": "integer"},
+                },
+                RETRY_AFTER_HEADER: {
+                    "description": "Количество секунд до сброса окна ограничения.",
+                    "schema": {"type": "integer"},
+                },
+            },
+            "content": {
+                "application/json": {
+                    "example": {
+                        "code": APICode.RATE_LIMIT_EXCEEDED,
+                        "detail": (
+                            "Rate limit exceeded: limit=5, remaining=0, retry_after=42s"
+                        ),
+                    }
+                }
+            },
+        },
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "model": StandardResponse,
+            "description": "Хранилище счётчиков ограничителя недоступно.",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "code": APICode.SERVICE_UNAVAILABLE,
+                        "detail": "Service temporarily unavailable.",
+                    }
+                }
+            },
+        },
+    },
 )
 async def login(
     response: Response,
+    request: Request,
     body: Annotated[LoginRequest, Body(description="Схема запроса на вход в систему.")],
     login_command_handler: LoginUserDependency,
     auth_cookies_provider: AuthCookiesProviderDependency,
@@ -73,7 +193,11 @@ async def login(
     ----------
     response : Response
         Объект HTTP-ответа FastAPI. Используется для установки
-        HttpOnly-cookie с refresh-токеном.
+        HttpOnly-cookie с refresh-токеном и заголовков ограничителя.
+    request : Request
+        Объект HTTP-запроса FastAPI. Источник запроса берётся
+        из ``request.client.host``: адрес клиента уже восстановлен
+        доверенными proxy-заголовками.
     body : LoginRequest
         Валидированная схема тела запроса, содержащая данные для входа:
         username (str) и password (str).
@@ -89,15 +213,25 @@ async def login(
     -------
     LoginResponse
         Ответ с кодом 200 и access-токеном для дальнейшей аутентификации
-        запросов. Refresh-токен устанавливается отдельно в HttpOnly-cookie.
+        запросов. Refresh-токен устанавливается отдельно в HttpOnly-cookie,
+        заголовки ограничителя содержат параметры решающей проверки.
     """
+    origin = request.client.host if request.client is not None else "unknown"
+
     result = await login_command_handler.execute(
-        LoginCommand(username=Username(body.username), password=Password(body.password))
+        LoginCommand(
+            username=Username(body.username),
+            password=Password(body.password),
+            origin=origin,
+        )
     )
 
     auth_cookies_provider.set_refresh_token_cookie(
         response=response, refresh_token=result.refresh_token
     )
+
+    response.headers[X_RATE_LIMIT_LIMIT_HEADER] = str(result.limit)
+    response.headers[X_RATE_LIMIT_REMAINING_HEADER] = str(result.remaining)
 
     return LoginResponse(
         detail="User logged in successfully.", access_token=result.access_token

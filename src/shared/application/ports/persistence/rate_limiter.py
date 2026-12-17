@@ -1,10 +1,6 @@
-from collections.abc import Sequence
 from typing import Protocol, runtime_checkable
 
-from src.shared.application.dto import (
-    RateLimitCheck,
-    RateLimitDecision,
-)
+from src.shared.application.dto import RateLimitCheck, RateLimitDecision
 
 
 @runtime_checkable
@@ -31,65 +27,7 @@ class RateLimiter(Protocol):
     """
 
     async def acquire(
-        self,
-        operation: str,
-        subject: str,
-        *,
-        limit: int,
-        window_seconds: int,
-        scope: str = "default",
-    ) -> RateLimitDecision:
-        """Зарегистрировать запрос и получить решение по лимиту.
-
-        Реализация обязана атомарно увеличить счётчик, соответствующий
-        паре ``operation`` и ``subject`` в пределах размерности
-        ``scope``, и вернуть вердикт с актуальными значениями
-        счётчиков.
-
-        Parameters
-        ----------
-        operation : str
-            Обозначение ограничиваемой операции. Сохраняется
-            в хранилище в открытом виде и должна быть различаемой
-            при просмотре счётчиков.
-        subject : str
-            Обозначение источника запроса, для которого действует
-            ограничение: адрес электронной почты, адрес узла и тому
-            подобное. Реализация обязана хранить его в форме,
-            не позволяющей восстановить исходное значение
-            по идентификатору счётчика.
-        limit : int
-            Максимальное количество запросов, разрешённое
-            в одном окне.
-        window_seconds : int
-            Продолжительность окна ограничения в секундах.
-        scope : str, optional
-            Обозначение размерности проверки. По умолчанию
-            используется ``default``. Сохраняется в хранилище
-            в открытом виде.
-
-        Returns
-        -------
-        RateLimitDecision
-            Вердикт по текущему запросу вместе со значениями
-            счётчиков для формирования полного ответа.
-
-        Raises
-        ------
-        InvalidRateLimitParametersError
-            Если ``limit`` или ``window_seconds`` не являются
-            положительными числами, ``operation`` или ``scope``
-            не соответствуют допустимому формату либо ``operation``,
-            ``scope`` или ``subject`` пусты.
-        StorageUnavailableError
-            Если хранилище счётчиков недоступно. Реализация обязана
-            транслировать транспортные ошибки хранилища в это
-            исключение, сохраняя исходную причину.
-        """
-        ...
-
-    async def acquire_many(
-        self, operation: str, checks: Sequence[RateLimitCheck]
+        self, operation: str, *checks: RateLimitCheck
     ) -> RateLimitDecision:
         """Зарегистрировать набор проверок и получить решение по лимитам.
 
@@ -108,7 +46,7 @@ class RateLimiter(Protocol):
         operation : str
             Обозначение ограничиваемой операции, общее для всех
             проверок набора. Сохраняется в хранилище в открытом виде.
-        checks : Sequence[RateLimitCheck]
+        *checks
             Проверки, которые требуется учесть атомарно. Каждая
             проверка содержит размерность, источник запроса, лимит
             и продолжительность окна.

@@ -5,6 +5,7 @@ from src.composition.engine import build_engine
 from src.composition.paths import PRIVATE_SIGNATURE_KEY_PATH, PUBLIC_SIGNATURE_KEY_PATH
 from src.composition.redis import build_redis_client
 from src.composition.security import (
+    build_rate_limiter,
     build_signature_keys_provider,
     build_token_blacklist,
     build_token_verifier,
@@ -68,7 +69,11 @@ def build_application_container() -> ApplicationContainer:
     token_verifier = build_token_verifier(
         issuer=APP_NAME, algorithm=settings.JWS_ALGORITHM, signature_keys=signature_keys
     )
-    token_blacklist = build_token_blacklist(redis_client=build_redis_client())
+    redis_client = build_redis_client()
+    token_blacklist = build_token_blacklist(redis_client=redis_client)
+    rate_limiter = build_rate_limiter(
+        redis_client=redis_client, key_secret=settings.RATE_LIMIT_KEY_SECRET
+    )
 
     engine = build_engine()
 
@@ -80,7 +85,14 @@ def build_application_container() -> ApplicationContainer:
         signature_keys=signature_keys,
         token_verifier=token_verifier,
         token_blacklist=token_blacklist,
+        rate_limiter=rate_limiter,
         access_token_lifetime_minutes=settings.ACCESS_TOKEN_LIFETIME_MINUTES,
+        login_origin_rate_limit=settings.LOGIN_ORIGIN_RATE_LIMIT,
+        login_origin_rate_window_seconds=settings.LOGIN_ORIGIN_RATE_WINDOW_SECONDS,
+        login_account_rate_limit=settings.LOGIN_ACCOUNT_RATE_LIMIT,
+        login_account_rate_window_seconds=settings.LOGIN_ACCOUNT_RATE_WINDOW_SECONDS,
+        login_pair_rate_limit=settings.LOGIN_PAIR_RATE_LIMIT,
+        login_pair_rate_window_seconds=settings.LOGIN_PAIR_RATE_WINDOW_SECONDS,
         refresh_token_cookie_name=settings.REFRESH_TOKEN_COOKIE_NAME,
         refresh_token_lifetime_days=settings.REFRESH_TOKEN_LIFETIME_DAYS,
         auth_cookie_path=settings.AUTH_COOKIE_PATH,

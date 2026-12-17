@@ -2,7 +2,6 @@ import hashlib
 import hmac
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 from redis.asyncio import Redis as AsyncRedis
 from redis.exceptions import ConnectionError as RedisConnectionError
@@ -30,22 +29,9 @@ _KEY_SEGMENT_PATTERN = re.compile(r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$")
 однозначное разделение ключа по ``:``.
 """
 
-
-@dataclass(frozen=True, slots=True)
-class _PreparedRateLimitCheck(RateLimitCheck):
-    """Проверка с вычисленным ключом счётчика.
-
-    Наследует параметры ``RateLimitCheck`` и добавляет ключ,
-    вычисленный адаптером. Наследование позволяет использовать
-    подготовленную проверку там, где ожидается исходная.
-
-    Attributes
-    ----------
-    redis_key : str
-        Redis-ключ счётчика, соответствующий проверке.
-    """
-
-    redis_key: str
+type _PreparedRateLimitCheck = tuple[str, RateLimitCheck]
+"""Псевдоним типа проверки с вычисленным ключом счётчика - кортеж из проверки и
+строковым представлением ключа."""
 
 
 class RedisRateLimiter:
@@ -220,12 +206,14 @@ class RedisRateLimiter:
 
             seen_keys.add(redis_key)
             prepared.append(
-                _PreparedRateLimitCheck(
-                    scope=check.scope,
-                    subject=check.subject,
-                    limit=check.limit,
-                    window_seconds=check.window_seconds,
-                    redis_key=redis_key,
+                (
+                    redis_key,
+                    RateLimitCheck(
+                        scope=check.scope,
+                        subject=check.subject,
+                        limit=check.limit,
+                        window_seconds=check.window_seconds,
+                    ),
                 )
             )
 
@@ -296,66 +284,7 @@ class RedisRateLimiter:
         )
 
     async def acquire(
-        self,
-        operation: str,
-        subject: str,
-        *,
-        scope: str = "default",
-        limit: int,
-        window_seconds: int,
-    ) -> RateLimitDecision:
-        """Зарегистрировать запрос и получить решение по лимиту.
-
-        Parameters
-        ----------
-        operation : str
-            Обозначение ограничиваемой операции: сохраняется
-            в ключе счётчика в открытом виде.
-        subject : str
-            Обозначение источника запроса: сохраняется в ключе
-            счётчика только в виде HMAC-SHA256.
-        scope : str, optional
-            Обозначение размерности проверки: сохраняется в ключе
-            счётчика в открытом виде. По умолчанию ``default``.
-        limit : int
-            Максимальное количество запросов, разрешённое в окне.
-        window_seconds : int
-            Продолжительность окна ограничения в секундах.
-
-        Returns
-        -------
-        RateLimitDecision
-            Вердикт по текущему запросу и значения счётчиков.
-            Поле ``retry_after`` заполняется только при превышении
-            лимита: для разрешённого запроса оно равно нулю.
-
-        Raises
-        ------
-        InvalidRateLimitParametersError
-            Если ``limit`` или ``window_seconds`` не являются
-            положительными целыми числами, ``operation`` или
-            ``scope`` не соответствуют допустимому формату либо
-            любое из значений ``operation``, ``scope`` или ``subject``
-            пусто.
-        StorageUnavailableError
-            Если хранилище счётчиков недоступно: не удалось
-            установить соединение с Redis или истёк таймаут
-            операции.
-        """
-        return await self.acquire_many(
-            operation,
-            (
-                RateLimitCheck(
-                    scope=scope,
-                    subject=subject,
-                    limit=limit,
-                    window_seconds=window_seconds,
-                ),
-            ),
-        )
-
-    async def acquire_many(
-        self, operation: str, checks: Sequence[RateLimitCheck]
+        self, operation: str, *checks: RateLimitCheck
     ) -> RateLimitDecision:
         """Зарегистрировать набор проверок и получить решение по лимитам.
 
@@ -371,7 +300,7 @@ class RedisRateLimiter:
             Обозначение ограничиваемой операции, общее для всех
             проверок набора: сохраняется в ключах счётчиков
             в открытом виде.
-        checks : Sequence[RateLimitCheck]
+        *checks
             Проверки, которые требуется учесть атомарно. Порядок
             проверок определяет выбор решающей проверки при равенстве
             значений.
@@ -399,12 +328,10 @@ class RedisRateLimiter:
 
         try:
             async with self._client.pipeline(transaction=True) as pipeline:
-                for check in prepared:
-                    _ = pipeline.set(
-                        check.redis_key, 0, ex=check.window_seconds, nx=True
-                    )
-                    _ = pipeline.incr(check.redis_key)
-                    _ = pipeline.ttl(check.redis_key)
+                for redis_key, check in prepared:
+                    _ = pipeline.set(redis_key, 0, ex=check.window_seconds, nx=True)
+                    _ = pipeline.incr(redis_key)
+                    _ = pipeline.ttl(redis_key)
 
                 results = await pipeline.execute()
         except (RedisConnectionError, RedisTimeoutError) as e:
@@ -412,9 +339,8 @@ class RedisRateLimiter:
 
         decisions: list[RateLimitDecision] = []
 
-        for index, check in enumerate(prepared):
-            offset = index * 3
-            _, count, ttl = results[offset : offset + 3]
+        for index, check in enumerate(checks):
+            _, count, ttl = results[(offset := index * 3) : offset + 3]
             decisions.append(self._build_decision(check, count=int(count), ttl=ttl))
 
         return self._get_controlling(decisions)

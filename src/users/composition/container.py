@@ -3,7 +3,7 @@ from typing import Literal
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from src.shared.application.ports.persistence import TokenBlacklist
+from src.shared.application.ports.persistence import RateLimiter, TokenBlacklist
 from src.shared.application.ports.security import TokenVerifier
 from src.shared.infrastructure.adapters.messaging import InMemoryEventDispatcher
 from src.shared.infrastructure.signature_keys_provider import SignatureKeys
@@ -275,7 +275,14 @@ def build_users_module(
     signature_keys: SignatureKeys,
     token_verifier: TokenVerifier,
     token_blacklist: TokenBlacklist,
+    rate_limiter: RateLimiter,
     access_token_lifetime_minutes: int,
+    login_origin_rate_limit: int,
+    login_origin_rate_window_seconds: int,
+    login_account_rate_limit: int,
+    login_account_rate_window_seconds: int,
+    login_pair_rate_limit: int,
+    login_pair_rate_window_seconds: int,
     refresh_token_cookie_name: str,
     refresh_token_lifetime_days: int,
     auth_cookie_path: str,
@@ -312,8 +319,28 @@ def build_users_module(
         Сервис проверки подлинности refresh-токенов.
     token_blacklist : TokenBlacklist
         Хранилище отозванных access-токенов.
+    rate_limiter : RateLimiter
+        Ограничитель частоты попыток входа.
     access_token_lifetime_minutes : int
         Время жизни выдаваемого access-токена в минутах.
+    login_origin_rate_limit : int
+        Максимальное количество попыток входа с одного источника
+        запроса в окне ограничения.
+    login_origin_rate_window_seconds : int
+        Продолжительность окна ограничения попыток входа с одного
+        источника запроса в секундах.
+    login_account_rate_limit : int
+        Максимальное количество попыток входа в одну учётную запись
+        в окне ограничения.
+    login_account_rate_window_seconds : int
+        Продолжительность окна ограничения попыток входа в одну
+        учётную запись в секундах.
+    login_pair_rate_limit : int
+        Максимальное количество попыток входа с одного источника
+        запроса в одну учётную запись в окне ограничения.
+    login_pair_rate_window_seconds : int
+        Продолжительность окна ограничения попыток входа с одного
+        источника запроса в одну учётную запись в секундах.
     refresh_token_cookie_name : str
         Имя cookie с refresh-токеном.
     refresh_token_lifetime_days : int
@@ -376,9 +403,16 @@ def build_users_module(
         ),
         login_command_handler_factory=lambda: build_login_command_handler(
             engine=engine,
+            rate_limiter=rate_limiter,
             password_hasher=password_hasher,
             token_issuer=token_issuer,
             token_hasher=token_hasher,
+            origin_rate_limit=login_origin_rate_limit,
+            origin_rate_window_seconds=login_origin_rate_window_seconds,
+            account_rate_limit=login_account_rate_limit,
+            account_rate_window_seconds=login_account_rate_window_seconds,
+            pair_rate_limit=login_pair_rate_limit,
+            pair_rate_window_seconds=login_pair_rate_window_seconds,
             at_lifetime_minutes=access_token_lifetime_minutes,
             rt_lifetime_days=refresh_token_lifetime_days,
         ),

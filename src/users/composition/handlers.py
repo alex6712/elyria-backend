@@ -1,6 +1,6 @@
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from src.shared.application.ports.persistence import TokenBlacklist
+from src.shared.application.ports.persistence import RateLimiter, TokenBlacklist
 from src.shared.application.ports.security import TokenVerifier
 from src.shared.domain.ports.messaging import EventDispatcher
 from src.users.application.handlers.command import (
@@ -81,9 +81,16 @@ def build_register_user_command_handler(
 def build_login_command_handler(
     *,
     engine: AsyncEngine,
+    rate_limiter: RateLimiter,
     password_hasher: PasswordHasher,
     token_issuer: TokenIssuer,
     token_hasher: TokenHasher,
+    origin_rate_limit: int,
+    origin_rate_window_seconds: int,
+    account_rate_limit: int,
+    account_rate_window_seconds: int,
+    pair_rate_limit: int,
+    pair_rate_window_seconds: int,
     at_lifetime_minutes: int,
     rt_lifetime_days: int,
 ) -> LoginCommandHandler:
@@ -96,12 +103,32 @@ def build_login_command_handler(
     ----------
     engine : AsyncEngine
         Асинхронный движок SQLAlchemy для открытия транзакций.
+    rate_limiter : RateLimiter
+        Ограничитель частоты попыток входа.
     password_hasher : PasswordHasher
         Сервис хеширования паролей для проверки учётных данных.
     token_issuer : TokenIssuer
         Сервис выпуска новых токенов.
     token_hasher : TokenHasher
         Сервис криптографического хеширования сырых токенов.
+    origin_rate_limit : int
+        Максимальное количество попыток входа с одного источника
+        запроса в окне ограничения.
+    origin_rate_window_seconds : int
+        Продолжительность окна ограничения попыток входа с одного
+        источника запроса в секундах.
+    account_rate_limit : int
+        Максимальное количество попыток входа в одну учётную запись
+        в окне ограничения.
+    account_rate_window_seconds : int
+        Продолжительность окна ограничения попыток входа в одну
+        учётную запись в секундах.
+    pair_rate_limit : int
+        Максимальное количество попыток входа с одного источника
+        запроса в одну учётную запись в окне ограничения.
+    pair_rate_window_seconds : int
+        Продолжительность окна ограничения попыток входа с одного
+        источника запроса в одну учётную запись в секундах.
     at_lifetime_minutes : int
         Время жизни выдаваемого access-токена в минутах.
     rt_lifetime_days : int
@@ -114,9 +141,16 @@ def build_login_command_handler(
     """
     return LoginCommandHandler(
         uow=SqlAlchemyUsersUnitOfWork(engine),
+        rate_limiter=rate_limiter,
         password_hasher=password_hasher,
         token_issuer=token_issuer,
         token_hasher=token_hasher,
+        origin_rate_limit=origin_rate_limit,
+        origin_rate_window_seconds=origin_rate_window_seconds,
+        account_rate_limit=account_rate_limit,
+        account_rate_window_seconds=account_rate_window_seconds,
+        pair_rate_limit=pair_rate_limit,
+        pair_rate_window_seconds=pair_rate_window_seconds,
         at_lifetime_minutes=at_lifetime_minutes,
         rt_lifetime_days=rt_lifetime_days,
     )

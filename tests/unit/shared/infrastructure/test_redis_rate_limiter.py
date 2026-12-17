@@ -84,7 +84,8 @@ class TestRedisRateLimiterKeyFormat:
         limiter = RedisRateLimiter(cast(AsyncRedis, client), key_secret=_KEY_SECRET)
 
         _ = await limiter.acquire(
-            "email-verify", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+            "email-verify",
+            _check("default", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS),
         )
 
         assert client.keys() == {
@@ -97,9 +98,12 @@ class TestRedisRateLimiterKeyFormat:
 
         _ = await limiter.acquire(
             "email-verify",
-            "user@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "user@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         key = next(iter(client.keys()))
@@ -112,9 +116,12 @@ class TestRedisRateLimiterKeyFormat:
 
         _ = await limiter.acquire(
             "email-verify",
-            "user@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "user@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         key = next(iter(client.keys()))
@@ -129,7 +136,8 @@ class TestRedisRateLimiterKeyFormat:
         )
 
         _ = await limiter.acquire(
-            "email-verify", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+            "email-verify",
+            _check("default", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS),
         )
 
         expected_key = "rate-limit:email-verify:default:" + _digest(
@@ -143,10 +151,12 @@ class TestRedisRateLimiterKeyFormat:
         limiter = RedisRateLimiter(cast(AsyncRedis, client), key_secret=_KEY_SECRET)
 
         _ = await limiter.acquire(
-            "email-verify", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+            "email-verify",
+            _check("default", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS),
         )
         _ = await limiter.acquire(
-            "login", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+            "login",
+            _check("default", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS),
         )
 
         assert client.keys() == {
@@ -160,9 +170,7 @@ class TestRedisRateLimiterKeyFormat:
 
         _ = await limiter.acquire(
             "  email-verify  ",
-            "1.2.3.4",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check("default", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS),
         )
 
         assert client.keys() == {
@@ -174,11 +182,17 @@ class TestRedisRateLimiterKeyFormat:
 
         for _ in range(_LIMIT):
             _ = await limiter.acquire(
-                "email-verify", "1.1.1.1", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+                "email-verify",
+                _check(
+                    "default", "1.1.1.1", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+                ),
             )
 
         decision = await limiter.acquire(
-            "email-verify", "  1.1.1.1  ", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+            "email-verify",
+            _check(
+                "default", "  1.1.1.1  ", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+            ),
         )
 
         assert decision.allowed is False
@@ -190,9 +204,9 @@ class TestRedisRateLimiterKeyFormat:
         with pytest.raises(InvalidRateLimitParametersError):
             _ = await limiter.acquire(
                 "email-verify",
-                subject,
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
+                _check(
+                    "default", subject, limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+                ),
             )
 
     @pytest.mark.parametrize(
@@ -205,9 +219,9 @@ class TestRedisRateLimiterKeyFormat:
         with pytest.raises(InvalidRateLimitParametersError):
             _ = await limiter.acquire(
                 operation,
-                "1.2.3.4",
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
+                _check(
+                    "default", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+                ),
             )
 
 
@@ -220,10 +234,7 @@ class TestRedisRateLimiterScope:
 
         _ = await limiter.acquire(
             "login",
-            "1.2.3.4",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
-            scope="origin",
+            _check("origin", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS),
         )
 
         assert client.keys() == {f"rate-limit:login:origin:{_digest('1.2.3.4')}"}
@@ -234,10 +245,9 @@ class TestRedisRateLimiterScope:
 
         _ = await limiter.acquire(
             "login",
-            "1.2.3.4",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
-            scope="  origin  ",
+            _check(
+                "  origin  ", "1.2.3.4", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+            ),
         )
 
         assert client.keys() == {f"rate-limit:login:origin:{_digest('1.2.3.4')}"}
@@ -248,18 +258,12 @@ class TestRedisRateLimiterScope:
         for _ in range(_LIMIT + 1):
             _ = await limiter.acquire(
                 "login",
-                "user",
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
-                scope="account",
+                _check("account", "user", limit=_LIMIT, window_seconds=_WINDOW_SECONDS),
             )
 
         decision = await limiter.acquire(
             "login",
-            "user",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
-            scope="pair",
+            _check("pair", "user", limit=_LIMIT, window_seconds=_WINDOW_SECONDS),
         )
 
         assert decision.allowed is True
@@ -274,10 +278,7 @@ class TestRedisRateLimiterScope:
         with pytest.raises(InvalidRateLimitParametersError):
             _ = await limiter.acquire(
                 "login",
-                "user",
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
-                scope=scope,
+                _check(scope, "user", limit=_LIMIT, window_seconds=_WINDOW_SECONDS),
             )
 
 
@@ -289,9 +290,12 @@ class TestRedisRateLimiterAcquireAllowed:
 
         decision = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         assert decision.allowed is True
@@ -301,9 +305,12 @@ class TestRedisRateLimiterAcquireAllowed:
 
         decision = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         assert decision.limit == _LIMIT
@@ -313,15 +320,21 @@ class TestRedisRateLimiterAcquireAllowed:
 
         first = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
         second = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         assert first.remaining == _LIMIT - 1
@@ -332,9 +345,12 @@ class TestRedisRateLimiterAcquireAllowed:
 
         decision = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         assert decision.retry_after == 0
@@ -344,9 +360,12 @@ class TestRedisRateLimiterAcquireAllowed:
 
         decision = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         assert decision.reset_after == _WINDOW_SECONDS
@@ -357,9 +376,12 @@ class TestRedisRateLimiterAcquireAllowed:
         decisions = [
             await limiter.acquire(
                 "email-verify",
-                "subject@example.com",
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
+                _check(
+                    "default",
+                    "subject@example.com",
+                    limit=_LIMIT,
+                    window_seconds=_WINDOW_SECONDS,
+                ),
             )
             for _ in range(_LIMIT)
         ]
@@ -376,16 +398,22 @@ class TestRedisRateLimiterAcquireExceeded:
         for _ in range(_LIMIT):
             _ = await limiter.acquire(
                 "email-verify",
-                "subject@example.com",
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
+                _check(
+                    "default",
+                    "subject@example.com",
+                    limit=_LIMIT,
+                    window_seconds=_WINDOW_SECONDS,
+                ),
             )
 
         decision = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         assert decision.allowed is False
@@ -395,9 +423,12 @@ class TestRedisRateLimiterAcquireExceeded:
         decisions = [
             await limiter.acquire(
                 "email-verify",
-                "subject@example.com",
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
+                _check(
+                    "default",
+                    "subject@example.com",
+                    limit=_LIMIT,
+                    window_seconds=_WINDOW_SECONDS,
+                ),
             )
             for _ in range(_LIMIT + 1)
         ]
@@ -409,9 +440,12 @@ class TestRedisRateLimiterAcquireExceeded:
         decisions = [
             await limiter.acquire(
                 "email-verify",
-                "subject@example.com",
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
+                _check(
+                    "default",
+                    "subject@example.com",
+                    limit=_LIMIT,
+                    window_seconds=_WINDOW_SECONDS,
+                ),
             )
             for _ in range(_LIMIT + 1)
         ]
@@ -424,17 +458,23 @@ class TestRedisRateLimiterAcquireExceeded:
         for _ in range(_LIMIT + 1):
             _ = await limiter.acquire(
                 "email-verify",
-                "subject@example.com",
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
+                _check(
+                    "default",
+                    "subject@example.com",
+                    limit=_LIMIT,
+                    window_seconds=_WINDOW_SECONDS,
+                ),
             )
 
         client.advance(timedelta(seconds=1800))
         decision = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         assert decision.retry_after == _WINDOW_SECONDS - 1800
@@ -449,17 +489,23 @@ class TestRedisRateLimiterWindow:
         for _ in range(_LIMIT + 1):
             _ = await limiter.acquire(
                 "email-verify",
-                "subject@example.com",
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
+                _check(
+                    "default",
+                    "subject@example.com",
+                    limit=_LIMIT,
+                    window_seconds=_WINDOW_SECONDS,
+                ),
             )
 
         client.advance(timedelta(seconds=_WINDOW_SECONDS))
         decision = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         assert decision.allowed is True
@@ -469,16 +515,22 @@ class TestRedisRateLimiterWindow:
 
         _ = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
         client.advance(timedelta(seconds=1800))
         decision = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         assert decision.reset_after == _WINDOW_SECONDS - 1800
@@ -488,17 +540,23 @@ class TestRedisRateLimiterWindow:
 
         _ = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
         client.advance(timedelta(seconds=_WINDOW_SECONDS))
 
         decision = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=_LIMIT,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=_LIMIT,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         assert decision.remaining == _LIMIT - 1
@@ -512,11 +570,15 @@ class TestRedisRateLimiterKeyIsolation:
 
         for _ in range(_LIMIT + 1):
             _ = await limiter.acquire(
-                "email-verify", "1.1.1.1", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+                "email-verify",
+                _check(
+                    "default", "1.1.1.1", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+                ),
             )
 
         decision = await limiter.acquire(
-            "email-verify", "2.2.2.2", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+            "email-verify",
+            _check("default", "2.2.2.2", limit=_LIMIT, window_seconds=_WINDOW_SECONDS),
         )
 
         assert decision.allowed is True
@@ -526,11 +588,15 @@ class TestRedisRateLimiterKeyIsolation:
 
         for _ in range(_LIMIT):
             _ = await limiter.acquire(
-                "email-verify", "1.1.1.1", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+                "email-verify",
+                _check(
+                    "default", "1.1.1.1", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+                ),
             )
 
         decision = await limiter.acquire(
-            "email-verify", "1.1.1.1", limit=_LIMIT, window_seconds=_WINDOW_SECONDS
+            "email-verify",
+            _check("default", "1.1.1.1", limit=_LIMIT, window_seconds=_WINDOW_SECONDS),
         )
 
         assert decision.allowed is False
@@ -542,13 +608,11 @@ class TestRedisRateLimiterAcquireMany:
     async def test_all_checks_allowed(self) -> None:
         limiter, _ = _make_limiter()
 
-        result = await limiter.acquire_many(
+        result = await limiter.acquire(
             "login",
-            (
-                _check("origin", "1.2.3.4", limit=20, window_seconds=300),
-                _check("account", "user", limit=10, window_seconds=900),
-                _check("pair", "1.2.3.4\x00user", limit=5, window_seconds=900),
-            ),
+            _check("origin", "1.2.3.4", limit=20, window_seconds=300),
+            _check("account", "user", limit=10, window_seconds=900),
+            _check("pair", "1.2.3.4\x00user", limit=5, window_seconds=900),
         )
 
         assert result.allowed is True
@@ -558,13 +622,11 @@ class TestRedisRateLimiterAcquireMany:
     async def test_all_keys_are_created(self) -> None:
         limiter, client = _make_limiter()
 
-        _ = await limiter.acquire_many(
+        _ = await limiter.acquire(
             "login",
-            (
-                _check("origin", "1.2.3.4", limit=20, window_seconds=300),
-                _check("account", "user", limit=10, window_seconds=900),
-                _check("pair", "1.2.3.4\x00user", limit=5, window_seconds=900),
-            ),
+            _check("origin", "1.2.3.4", limit=20, window_seconds=300),
+            _check("account", "user", limit=10, window_seconds=900),
+            _check("pair", "1.2.3.4\x00user", limit=5, window_seconds=900),
         )
 
         assert client.keys() == {
@@ -577,13 +639,11 @@ class TestRedisRateLimiterAcquireMany:
         client = _CountingRedisClient()
         limiter = RedisRateLimiter(cast(AsyncRedis, client), key_secret=_KEY_SECRET)
 
-        _ = await limiter.acquire_many(
+        _ = await limiter.acquire(
             "login",
-            (
-                _check("origin", "1.2.3.4"),
-                _check("account", "user"),
-                _check("pair", "1.2.3.4\x00user"),
-            ),
+            _check("origin", "1.2.3.4"),
+            _check("account", "user"),
+            _check("pair", "1.2.3.4\x00user"),
         )
 
         assert client.pipeline_calls == 1
@@ -595,8 +655,8 @@ class TestRedisRateLimiterAcquireMany:
             _check("account", "user", limit=1, window_seconds=900),
         )
 
-        first = await limiter.acquire_many("login", checks)
-        second = await limiter.acquire_many("login", checks)
+        first = await limiter.acquire("login", *checks)
+        second = await limiter.acquire("login", *checks)
 
         assert first.allowed is True
         assert second.allowed is False
@@ -608,8 +668,8 @@ class TestRedisRateLimiterAcquireMany:
             _check("account", "user", limit=1, window_seconds=900),
         )
 
-        _ = await limiter.acquire_many("login", checks)
-        result = await limiter.acquire_many("login", checks)
+        _ = await limiter.acquire("login", *checks)
+        result = await limiter.acquire("login", *checks)
 
         assert result.allowed is False
         assert result.retry_after > 300
@@ -623,9 +683,9 @@ class TestRedisRateLimiterAcquireMany:
             _check("account", "user", limit=2, window_seconds=300),
         )
 
-        _ = await limiter.acquire_many("login", checks)
-        _ = await limiter.acquire_many("login", checks)
-        result = await limiter.acquire_many("login", checks)
+        _ = await limiter.acquire("login", *checks)
+        _ = await limiter.acquire("login", *checks)
+        result = await limiter.acquire("login", *checks)
 
         assert result.allowed is False
         assert result.limit == 1
@@ -634,12 +694,10 @@ class TestRedisRateLimiterAcquireMany:
     async def test_most_restrictive_allowed_check_controls(self) -> None:
         limiter, _ = _make_limiter()
 
-        result = await limiter.acquire_many(
+        result = await limiter.acquire(
             "login",
-            (
-                _check("origin", "1.2.3.4", limit=20, window_seconds=300),
-                _check("account", "user", limit=5, window_seconds=900),
-            ),
+            _check("origin", "1.2.3.4", limit=20, window_seconds=300),
+            _check("account", "user", limit=5, window_seconds=900),
         )
 
         assert result.allowed is True
@@ -650,12 +708,10 @@ class TestRedisRateLimiterAcquireMany:
     async def test_allowed_tie_prefers_longer_reset(self) -> None:
         limiter, _ = _make_limiter()
 
-        result = await limiter.acquire_many(
+        result = await limiter.acquire(
             "login",
-            (
-                _check("origin", "1.2.3.4", limit=5, window_seconds=300),
-                _check("account", "user", limit=5, window_seconds=900),
-            ),
+            _check("origin", "1.2.3.4", limit=5, window_seconds=300),
+            _check("account", "user", limit=5, window_seconds=900),
         )
 
         assert result.reset_after == 900
@@ -667,15 +723,11 @@ class TestRedisRateLimiterAcquireMany:
             _check("account", "user", limit=1, window_seconds=900),
         )
 
-        _ = await limiter.acquire_many("login", checks)
-        denied = await limiter.acquire_many("login", checks)
+        _ = await limiter.acquire("login", *checks)
+        denied = await limiter.acquire("login", *checks)
 
         origin = await limiter.acquire(
-            "login",
-            "1.2.3.4",
-            limit=20,
-            window_seconds=300,
-            scope="origin",
+            "login", _check("origin", "1.2.3.4", limit=20, window_seconds=300)
         )
 
         assert denied.allowed is False
@@ -686,13 +738,9 @@ class TestRedisRateLimiterAcquireMany:
         checks = (_check("account", "user", limit=2, window_seconds=900),)
 
         _ = await limiter.acquire(
-            "login",
-            "user",
-            limit=2,
-            window_seconds=900,
-            scope="account",
+            "login", _check("account", "user", limit=2, window_seconds=900)
         )
-        result = await limiter.acquire_many("login", checks)
+        result = await limiter.acquire("login", *checks)
 
         assert result.allowed is True
         assert result.remaining == 0
@@ -700,12 +748,8 @@ class TestRedisRateLimiterAcquireMany:
     async def test_same_subject_in_different_scopes_is_allowed(self) -> None:
         limiter, client = _make_limiter()
 
-        result = await limiter.acquire_many(
-            "login",
-            (
-                _check("origin", "1.2.3.4"),
-                _check("account", "1.2.3.4"),
-            ),
+        result = await limiter.acquire(
+            "login", _check("origin", "1.2.3.4"), _check("account", "1.2.3.4")
         )
 
         assert result.allowed is True
@@ -715,18 +759,14 @@ class TestRedisRateLimiterAcquireMany:
         limiter, _ = _make_limiter()
 
         with pytest.raises(InvalidRateLimitParametersError):
-            _ = await limiter.acquire_many("login", ())
+            _ = await limiter.acquire("login")
 
     async def test_rejects_duplicate_keys(self) -> None:
         limiter, client = _make_limiter()
 
         with pytest.raises(InvalidRateLimitParametersError):
-            _ = await limiter.acquire_many(
-                "login",
-                (
-                    _check("account", "user"),
-                    _check("account", "  user  "),
-                ),
+            _ = await limiter.acquire(
+                "login", _check("account", "user"), _check("account", "  user  ")
             )
 
         assert client.keys() == set()
@@ -735,10 +775,7 @@ class TestRedisRateLimiterAcquireMany:
         limiter, _ = _make_limiter()
 
         with pytest.raises(InvalidRateLimitParametersError):
-            _ = await limiter.acquire_many(
-                "Login",
-                (_check("origin", "1.2.3.4"),),
-            )
+            _ = await limiter.acquire("Login", _check("origin", "1.2.3.4"))
 
     @pytest.mark.parametrize(
         "check",
@@ -774,13 +811,7 @@ class TestRedisRateLimiterAcquireMany:
         limiter, client = _make_limiter()
 
         with pytest.raises(InvalidRateLimitParametersError):
-            _ = await limiter.acquire_many(
-                "login",
-                (
-                    _check("account", "user"),
-                    check,
-                ),
-            )
+            _ = await limiter.acquire("login", _check("account", "user"), check)
 
         assert client.keys() == set()
 
@@ -795,9 +826,12 @@ class TestRedisRateLimiterInvalidParameters:
         with pytest.raises(InvalidRateLimitParametersError):
             _ = await limiter.acquire(
                 "email-verify",
-                "subject@example.com",
-                limit=limit,
-                window_seconds=_WINDOW_SECONDS,
+                _check(
+                    "default",
+                    "subject@example.com",
+                    limit=limit,
+                    window_seconds=_WINDOW_SECONDS,
+                ),
             )
 
     @pytest.mark.parametrize("window", [0, -1])
@@ -807,9 +841,12 @@ class TestRedisRateLimiterInvalidParameters:
         with pytest.raises(InvalidRateLimitParametersError):
             _ = await limiter.acquire(
                 "email-verify",
-                "subject@example.com",
-                limit=_LIMIT,
-                window_seconds=window,
+                _check(
+                    "default",
+                    "subject@example.com",
+                    limit=_LIMIT,
+                    window_seconds=window,
+                ),
             )
 
 
@@ -821,15 +858,21 @@ class TestRedisRateLimiterLimitOne:
 
         first = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=1,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=1,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
         second = await limiter.acquire(
             "email-verify",
-            "subject@example.com",
-            limit=1,
-            window_seconds=_WINDOW_SECONDS,
+            _check(
+                "default",
+                "subject@example.com",
+                limit=1,
+                window_seconds=_WINDOW_SECONDS,
+            ),
         )
 
         assert first.allowed is True
@@ -856,9 +899,12 @@ class TestRedisRateLimiterStorageUnavailable:
         with pytest.raises(StorageUnavailableError) as exc_info:
             _ = await limiter.acquire(
                 "email-verify",
-                "subject@example.com",
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
+                _check(
+                    "default",
+                    "subject@example.com",
+                    limit=_LIMIT,
+                    window_seconds=_WINDOW_SECONDS,
+                ),
             )
 
         assert exc_info.value.__cause__ is error
@@ -880,9 +926,12 @@ class TestRedisRateLimiterStorageUnavailable:
         with pytest.raises(type(error)) as exc_info:
             _ = await limiter.acquire(
                 "email-verify",
-                "subject@example.com",
-                limit=_LIMIT,
-                window_seconds=_WINDOW_SECONDS,
+                _check(
+                    "default",
+                    "subject@example.com",
+                    limit=_LIMIT,
+                    window_seconds=_WINDOW_SECONDS,
+                ),
             )
 
         assert exc_info.value is error
@@ -902,10 +951,7 @@ class TestRedisRateLimiterStorageUnavailable:
         limiter = RedisRateLimiter(cast(AsyncRedis, client), key_secret=_KEY_SECRET)
 
         with pytest.raises(StorageUnavailableError) as exc_info:
-            _ = await limiter.acquire_many(
-                "login",
-                (_check("origin", "1.2.3.4"),),
-            )
+            _ = await limiter.acquire("login", _check("origin", "1.2.3.4"))
 
         assert exc_info.value.__cause__ is error
 
@@ -924,9 +970,6 @@ class TestRedisRateLimiterStorageUnavailable:
         limiter = RedisRateLimiter(cast(AsyncRedis, client), key_secret=_KEY_SECRET)
 
         with pytest.raises(type(error)) as exc_info:
-            _ = await limiter.acquire_many(
-                "login",
-                (_check("origin", "1.2.3.4"),),
-            )
+            _ = await limiter.acquire("login", _check("origin", "1.2.3.4"))
 
         assert exc_info.value is error
