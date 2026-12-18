@@ -17,6 +17,7 @@ from src.shared.domain.exceptions import ConcurrentModificationError
 from src.users.application.dto.read_models import UserSearchReadModel
 from src.users.domain.entities import Identity, Profile, Session, VerificationToken
 from src.users.domain.exceptions import (
+    ActiveVerificationTokenExistsError,
     EmailAlreadyExistsError,
     UsernameAlreadyExistsError,
 )
@@ -196,10 +197,28 @@ class FakeVerificationTokenRepository:
     def __init__(self) -> None:
         self._rows: dict[UUID, VerificationToken] = {}
         self.added: list[VerificationToken] = []
+        self.conflicts_to_raise = 0
+        """Количество следующих вызовов ``add``, завершающихся конфликтом."""
 
     async def add(self, token: VerificationToken) -> None:
+        if self.conflicts_to_raise > 0:
+            self.conflicts_to_raise -= 1
+            raise ActiveVerificationTokenExistsError(
+                token.identity_id, token.purpose.value
+            )
+
         self.added.append(deepcopy(token))
         self._rows[token.id] = deepcopy(token)
+
+    def snapshot(self) -> tuple[dict[UUID, VerificationToken], int]:
+        """Сохранить состояние репозитория для отката транзакции."""
+        return deepcopy(self._rows), len(self.added)
+
+    def restore(self, snapshot: tuple[dict[UUID, VerificationToken], int]) -> None:
+        """Восстановить состояние репозитория из снимка."""
+        rows, added_count = snapshot
+        self._rows = deepcopy(rows)
+        self.added = self.added[:added_count]
 
     async def get_by_token_hash(self, token_hash: str) -> VerificationToken | None:
         for row in self._rows.values():
@@ -255,6 +274,9 @@ class FakeUsersUnitOfWork:
         self.commit_count: int = 0
         self.rollback_count: int = 0
         self._add_count = 0
+        self._verification_tokens_snapshot: tuple[
+            dict[UUID, VerificationToken], int
+        ] = ({}, 0)
 
         self._identities = FakeIdentityRepository()
         self._profiles = FakeProfileRepository()
@@ -290,6 +312,7 @@ class FakeUsersUnitOfWork:
 
     async def __aenter__(self) -> FakeUsersUnitOfWork:
         self._add_count = len(self._identities.added)
+        self._verification_tokens_snapshot = self._verification_tokens.snapshot()
         return self
 
     async def __aexit__(
@@ -303,3 +326,4 @@ class FakeUsersUnitOfWork:
         else:
             await self.rollback()
             self._identities.rollback_to(self._add_count)
+            self._verification_tokens.restore(self._verification_tokens_snapshot)

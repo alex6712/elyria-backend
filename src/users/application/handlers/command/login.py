@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from src.shared.application.dto import RateLimitCheck, TokenClaims
+from src.shared.application.dto import AccessScope, RateLimitCheck, TokenClaims
 from src.shared.application.exceptions import RateLimitExceededError
 from src.shared.application.ports.persistence import RateLimiter
 from src.users.application.dto.commands import LoginCommand
@@ -22,7 +22,10 @@ class LoginCommandHandler:
 
     Выполняет проверку учётных данных пользователя (имя пользователя
     и пароль) и активности учётной записи. При успешной аутентификации
-    создаёт новую сессию, выпуская access и refresh токены.
+    создаёт новую сессию, выпуская access и refresh токены. Область
+    доступа токенов вычисляется по признаку подтверждения адреса
+    электронной почты: неподтверждённая учётная запись получает
+    ограниченный доступ.
 
     Перед обращением к хранилищу учётных записей сценарий учитывает
     попытку входа ограничителем частоты по трём размерностям:
@@ -170,6 +173,8 @@ class LoginCommandHandler:
             if not identity.is_active:
                 raise InactiveUserError(identity.id)
 
+            scope = AccessScope.FULL if identity.email_verified else AccessScope.LIMITED
+
             now = datetime.now(UTC)
             refresh_expires_at = now + timedelta(days=self._rt_lifetime_days)
 
@@ -180,6 +185,7 @@ class LoginCommandHandler:
                     issued_at=now,
                     token_id=uuid4(),
                     session_id=(session_id := uuid4()),
+                    scope=scope,
                 )
             )
 
@@ -200,6 +206,7 @@ class LoginCommandHandler:
                     issued_at=now,
                     token_id=uuid4(),
                     session_id=session_id,
+                    scope=scope,
                 )
             )
 

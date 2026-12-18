@@ -339,7 +339,7 @@ class RedisRateLimiter:
 
         decisions: list[RateLimitDecision] = []
 
-        for index, check in enumerate(checks):
+        for index, (_, check) in enumerate(prepared):
             _, count, ttl = results[(offset := index * 3) : offset + 3]
             decisions.append(self._build_decision(check, count=int(count), ttl=ttl))
 

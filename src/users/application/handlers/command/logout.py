@@ -1,3 +1,5 @@
+from src.shared.application.dto import AccessScope
+from src.shared.application.exceptions import InsufficientAccessScopeError
 from src.shared.application.ports.persistence import TokenBlacklist
 from src.shared.application.ports.security import TokenVerifier
 from src.users.application.dto.commands import LogoutCommand
@@ -53,8 +55,16 @@ class LogoutCommandHandler:
         TokenInvalidError
             Если в токене отсутствуют обязательные утверждения
             либо токен имеет некорректный формат.
+        InsufficientAccessScopeError
+            Если access-токен предоставляет только ограниченную область
+            доступа.
         """
         claims = self._token_verifier.verify(command.access_token)
+
+        if claims.scope is not AccessScope.FULL:
+            raise InsufficientAccessScopeError(
+                "Access token does not grant full access."
+            )
 
         await self._token_blacklist.revoke(claims.token_id, claims.expires_at)
 

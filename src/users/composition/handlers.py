@@ -6,6 +6,7 @@ from src.shared.domain.ports.messaging import EventDispatcher
 from src.users.application.handlers.command import (
     ChangePasswordCommandHandler,
     ChangeProfileCommandHandler,
+    IssueEmailVerificationCommandHandler,
     LoginCommandHandler,
     LogoutCommandHandler,
     RefreshSessionCommandHandler,
@@ -15,11 +16,13 @@ from src.users.application.handlers.query import (
     GetProfileQueryHandler,
     SearchUsersQueryHandler,
 )
+from src.users.application.ports.delivery import EmailVerificationDelivery
 from src.users.application.ports.security import (
     CompromisedPasswordChecker,
     PasswordHasher,
     TokenHasher,
     TokenIssuer,
+    VerificationTokenGenerator,
 )
 from src.users.infrastructure.adapters import SqlAlchemyUsersUnitOfWork
 
@@ -75,6 +78,68 @@ def build_register_user_command_handler(
         event_dispatcher=event_dispatcher,
         at_lifetime_minutes=at_lifetime_minutes,
         rt_lifetime_days=rt_lifetime_days,
+    )
+
+
+def build_issue_email_verification_command_handler(
+    *,
+    engine: AsyncEngine,
+    rate_limiter: RateLimiter,
+    token_verifier: TokenVerifier,
+    token_blacklist: TokenBlacklist,
+    token_hasher: TokenHasher,
+    token_generator: VerificationTokenGenerator,
+    delivery: EmailVerificationDelivery,
+    rate_limit: int,
+    rate_window_seconds: int,
+    verification_token_lifetime_hours: int,
+) -> IssueEmailVerificationCommandHandler:
+    """Создать обработчик выпуска токена подтверждения email.
+
+    Каждый вызов фабрики создаёт новый экземпляр обработчика
+    и новую единицу работы (Unit of Work).
+
+    Parameters
+    ----------
+    engine : AsyncEngine
+        Асинхронный движок SQLAlchemy для открытия транзакций.
+    rate_limiter : RateLimiter
+        Ограничитель частоты запросов.
+    token_verifier : TokenVerifier
+        Сервис проверки подлинности access-токенов.
+    token_blacklist : TokenBlacklist
+        Хранилище отозванных access-токенов.
+    token_hasher : TokenHasher
+        Сервис криптографического хеширования сырых токенов.
+    token_generator : VerificationTokenGenerator
+        Генератор открытого значения токена подтверждения.
+    delivery : EmailVerificationDelivery
+        Порт доставки письма подтверждения адреса электронной почты.
+    rate_limit : int
+        Максимальное количество запросов выпуска токена в пределах
+        одного окна ограничения.
+    rate_window_seconds : int
+        Продолжительность окна ограничения частоты запросов в секундах.
+    verification_token_lifetime_hours : int
+        Время жизни выпускаемого токена подтверждения в часах.
+
+    Returns
+    -------
+    IssueEmailVerificationCommandHandler
+        Готовый к использованию обработчик выпуска токена
+        подтверждения email.
+    """
+    return IssueEmailVerificationCommandHandler(
+        uow=SqlAlchemyUsersUnitOfWork(engine),
+        rate_limiter=rate_limiter,
+        token_verifier=token_verifier,
+        token_blacklist=token_blacklist,
+        token_hasher=token_hasher,
+        token_generator=token_generator,
+        delivery=delivery,
+        rate_limit=rate_limit,
+        rate_window_seconds=rate_window_seconds,
+        verification_token_lifetime_hours=verification_token_lifetime_hours,
     )
 
 

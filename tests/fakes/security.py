@@ -1,5 +1,8 @@
 """Фейки портов безопасности для unit-тестов."""
 
+from datetime import datetime
+from uuid import UUID
+
 from src.shared.application.dto import TokenClaims
 from src.users.domain.value_objects import Password
 
@@ -50,6 +53,50 @@ class FakeTokenHasher:
 
     def hash(self, token_str: str) -> str:
         return f"hashed:{token_str}"
+
+
+class FakeTokenBlacklist:
+    """Фейк хранилища отозванных access-токенов."""
+
+    def __init__(self) -> None:
+        self.revoked: set[UUID] = set()
+
+    async def revoke(self, token_id: UUID, expires_at: datetime) -> None:
+        _ = expires_at
+        self.revoked.add(token_id)
+
+    async def is_revoked(self, token_id: UUID) -> bool:
+        return token_id in self.revoked
+
+
+class FakeVerificationTokenGenerator:
+    """Фейк генератора открытых токенов подтверждения.
+
+    Детерминированный: возвращает ``"verification-token-<n>"``
+    с увеличивающимся номером.
+    """
+
+    def __init__(self) -> None:
+        self.generated_count: int = 0
+
+    def generate(self) -> str:
+        self.generated_count += 1
+        return f"verification-token-{self.generated_count}"
+
+
+class FakeTokenVerifier:
+    """Фейк проверки access-токенов.
+
+    Возвращает заранее заданные утверждения и записывает вызовы.
+    """
+
+    def __init__(self, claims: TokenClaims) -> None:
+        self.claims = claims
+        self.verified: list[str] = []
+
+    def verify(self, token: str) -> TokenClaims:
+        self.verified.append(token)
+        return self.claims
 
 
 class FakeCompromisedPasswordChecker:

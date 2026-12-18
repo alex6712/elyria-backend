@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from src.shared.application.dto import TokenClaims
+from src.shared.application.dto import AccessScope, TokenClaims
 from src.shared.application.ports.security import TokenVerifier
 from src.users.application.dto.commands import RefreshSessionCommand
 from src.users.application.dto.results import RefreshSessionResult
@@ -17,8 +17,11 @@ class RefreshSessionCommandHandler:
     Валидирует предоставленный refresh-токен, проверяет
     наличие и состояние соответствующей сессии в БД, ротирует
     секрет сессии (аннулирует старый refresh-токен) и выпускает
-    новую пару JWT-токенов. Обновление происходит в рамках одной
-    транзакции единицы работы для обеспечения атомарности.
+    новую пару JWT-токенов. Область доступа новой пары вычисляется
+    по актуальному признаку подтверждения адреса электронной почты,
+    поэтому после подтверждения адреса обновление сессии открывает
+    полный доступ. Обновление происходит в рамках одной транзакции
+    единицы работы для обеспечения атомарности.
 
     Parameters
     ----------
@@ -131,6 +134,8 @@ class RefreshSessionCommandHandler:
             if not identity.is_active:
                 raise InactiveUserError(identity.id)
 
+            scope = AccessScope.FULL if identity.email_verified else AccessScope.LIMITED
+
             now = datetime.now(UTC)
             refresh_expires_at = now + timedelta(days=self._rt_lifetime_days)
 
@@ -141,6 +146,7 @@ class RefreshSessionCommandHandler:
                     issued_at=now,
                     token_id=uuid4(),
                     session_id=claims.session_id,
+                    scope=scope,
                 )
             )
 
@@ -156,6 +162,7 @@ class RefreshSessionCommandHandler:
                     issued_at=now,
                     token_id=uuid4(),
                     session_id=claims.session_id,
+                    scope=scope,
                 )
             )
 

@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from src.shared.application.dto import TokenClaims
+from src.shared.application.dto import AccessScope, TokenClaims
 from src.shared.domain.ports.messaging import EventDispatcher
 from src.users.application.dto.commands import RegisterUserCommand
 from src.users.application.dto.results import RegisterUserResult
@@ -22,8 +22,10 @@ class RegisterUserCommandHandler:
 
     Создаёт учётную запись (Identity), профиль (Profile) и
     начальную сессию (Session), после чего выпускает access-
-    и refresh-токены. После успешного коммита публикует доменное
-    событие :class:`UserRegisteredEvent` для обновления производных
+    и refresh-токены с ограниченной областью доступа: адрес
+    электронной почты новой учётной записи ещё не подтверждён.
+    После успешного коммита публикует доменное событие
+    :class:`UserRegisteredEvent` для обновления производных
     представлений (read model).
 
     В сессии сохраняется только криптографический хеш
@@ -125,6 +127,7 @@ class RegisterUserCommandHandler:
                     issued_at=now,
                     token_id=uuid4(),
                     session_id=(session_id := uuid4()),
+                    scope=AccessScope.LIMITED,
                 )
             )
 
@@ -146,6 +149,7 @@ class RegisterUserCommandHandler:
                     issued_at=now,
                     token_id=uuid4(),
                     session_id=session.id,
+                    scope=AccessScope.LIMITED,
                 )
             )
 

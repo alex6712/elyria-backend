@@ -1,4 +1,8 @@
-from src.shared.application.exceptions import TokenRevokedError
+from src.shared.application.dto import AccessScope
+from src.shared.application.exceptions import (
+    InsufficientAccessScopeError,
+    TokenRevokedError,
+)
 from src.shared.application.ports.persistence import TokenBlacklist
 from src.shared.application.ports.security import TokenVerifier
 from src.users.application.dto.queries import SearchUsersQuery
@@ -66,11 +70,19 @@ class SearchUsersQueryHandler:
             либо токен имеет некорректный формат.
         TokenRevokedError
             Если access-токен был отозван и находится в чёрном списке.
+        InsufficientAccessScopeError
+            Если access-токен предоставляет только ограниченную область
+            доступа.
         """
         claims = self._token_verifier.verify(query.access_token)
 
         if await self._token_blacklist.is_revoked(claims.token_id):
             raise TokenRevokedError("Passed access token has been revoked.")
+
+        if claims.scope is not AccessScope.FULL:
+            raise InsufficientAccessScopeError(
+                "Access token does not grant full access."
+            )
 
         async with self._uow:
             total = await self._uow.user_search.count_by_username(query.query)

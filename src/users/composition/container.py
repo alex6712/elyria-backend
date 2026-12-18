@@ -10,6 +10,7 @@ from src.shared.infrastructure.signature_keys_provider import SignatureKeys
 from src.users.application.handlers.command import (
     ChangePasswordCommandHandler,
     ChangeProfileCommandHandler,
+    IssueEmailVerificationCommandHandler,
     LoginCommandHandler,
     LogoutCommandHandler,
     RefreshSessionCommandHandler,
@@ -23,6 +24,7 @@ from src.users.composition.handlers import (
     build_change_password_command_handler,
     build_change_profile_command_handler,
     build_get_profile_query_handler,
+    build_issue_email_verification_command_handler,
     build_login_command_handler,
     build_logout_command_handler,
     build_refresh_session_command_handler,
@@ -32,9 +34,11 @@ from src.users.composition.handlers import (
 from src.users.composition.services import (
     build_auth_cookies_provider,
     build_compromised_password_checker,
+    build_email_verification_delivery,
     build_password_hasher,
     build_token_hasher,
     build_token_issuer,
+    build_verification_token_generator,
 )
 from src.users.domain.events import ProfileChangedEvent, UserRegisteredEvent
 from src.users.infrastructure.projections import UserSearchProjection
@@ -60,6 +64,11 @@ class UsersContainer:
     ----------
     register_user_command_handler_factory : Callable[[], RegisterUserCommandHandler]
         Фабрика, создающая новый обработчик команды регистрации при каждом вызове.
+    issue_email_verification_command_handler_factory : Callable[
+        [], IssueEmailVerificationCommandHandler
+    ]
+        Фабрика, создающая новый обработчик выпуска токена подтверждения email
+        при каждом вызове.
     login_command_handler_factory : Callable[[], LoginCommandHandler]
         Фабрика, создающая новый обработчик команды аутентификации при каждом вызове.
     refresh_session_command_handler_factory : Callable[[], RefreshSessionCommandHandler]
@@ -81,6 +90,9 @@ class UsersContainer:
     ----------
     register_user_command_handler : RegisterUserCommandHandler
         Обработчик команды регистрации. Новый экземпляр при каждом обращении.
+    issue_email_verification_command_handler : IssueEmailVerificationCommandHandler
+        Обработчик выпуска токена подтверждения email. Новый экземпляр при
+        каждом обращении.
     login_command_handler : LoginCommandHandler
         Обработчик команды аутентификации. Новый экземпляр при каждом обращении.
     refresh_session_command_handler : RefreshSessionCommandHandler
@@ -106,6 +118,7 @@ class UsersContainer:
         "_engine",
         "_event_dispatcher",
         "_get_profile_query_handler_factory",
+        "_issue_email_verification_command_handler_factory",
         "_login_command_handler_factory",
         "_logout_command_handler_factory",
         "_refresh_session_command_handler_factory",
@@ -117,6 +130,9 @@ class UsersContainer:
     def __init__(
         self,
         register_user_command_handler_factory: Callable[[], RegisterUserCommandHandler],
+        issue_email_verification_command_handler_factory: Callable[
+            [], IssueEmailVerificationCommandHandler
+        ],
         login_command_handler_factory: Callable[[], LoginCommandHandler],
         refresh_session_command_handler_factory: Callable[
             [], RefreshSessionCommandHandler
@@ -136,6 +152,9 @@ class UsersContainer:
     ) -> None:
         self._register_user_command_handler_factory = (
             register_user_command_handler_factory
+        )
+        self._issue_email_verification_command_handler_factory = (
+            issue_email_verification_command_handler_factory
         )
         self._login_command_handler_factory = login_command_handler_factory
         self._refresh_session_command_handler_factory = (
@@ -187,6 +206,19 @@ class UsersContainer:
             Новый экземпляр обработчика, созданный вызовом приватной фабрики.
         """
         return self._register_user_command_handler_factory()
+
+    @property
+    def issue_email_verification_command_handler(
+        self,
+    ) -> IssueEmailVerificationCommandHandler:
+        """Получить новый обработчик выпуска токена подтверждения email.
+
+        Returns
+        -------
+        IssueEmailVerificationCommandHandler
+            Новый экземпляр обработчика, созданный вызовом приватной фабрики.
+        """
+        return self._issue_email_verification_command_handler_factory()
 
     @property
     def login_command_handler(self) -> LoginCommandHandler:
@@ -283,6 +315,9 @@ def build_users_module(
     login_account_rate_window_seconds: int,
     login_pair_rate_limit: int,
     login_pair_rate_window_seconds: int,
+    email_verification_rate_limit: int,
+    email_verification_rate_window_seconds: int,
+    verification_token_lifetime_hours: int,
     refresh_token_cookie_name: str,
     refresh_token_lifetime_days: int,
     auth_cookie_path: str,
@@ -341,6 +376,15 @@ def build_users_module(
     login_pair_rate_window_seconds : int
         Продолжительность окна ограничения попыток входа с одного
         источника запроса в одну учётную запись в секундах.
+    email_verification_rate_limit : int
+        Максимальное количество запросов выпуска токена подтверждения
+        email в пределах одного окна ограничения для проверок ``email``
+        и ``origin``.
+    email_verification_rate_window_seconds : int
+        Продолжительность окна ограничения частоты запросов выпуска
+        токена подтверждения email в секундах.
+    verification_token_lifetime_hours : int
+        Время жизни выпускаемого токена подтверждения email в часах.
     refresh_token_cookie_name : str
         Имя cookie с refresh-токеном.
     refresh_token_lifetime_days : int
@@ -386,6 +430,9 @@ def build_users_module(
         auth_cookie_samesite=auth_cookie_samesite,
     )
 
+    verification_token_generator = build_verification_token_generator()
+    email_verification_delivery = build_email_verification_delivery()
+
     event_dispatcher = InMemoryEventDispatcher()
 
     return UsersContainer(
@@ -399,6 +446,20 @@ def build_users_module(
                 event_dispatcher=event_dispatcher,
                 at_lifetime_minutes=access_token_lifetime_minutes,
                 rt_lifetime_days=refresh_token_lifetime_days,
+            )
+        ),
+        issue_email_verification_command_handler_factory=lambda: (
+            build_issue_email_verification_command_handler(
+                engine=engine,
+                rate_limiter=rate_limiter,
+                token_verifier=token_verifier,
+                token_blacklist=token_blacklist,
+                token_hasher=token_hasher,
+                token_generator=verification_token_generator,
+                delivery=email_verification_delivery,
+                rate_limit=email_verification_rate_limit,
+                rate_window_seconds=email_verification_rate_window_seconds,
+                verification_token_lifetime_hours=verification_token_lifetime_hours,
             )
         ),
         login_command_handler_factory=lambda: build_login_command_handler(

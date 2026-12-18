@@ -93,6 +93,11 @@ def build_application_container() -> ApplicationContainer:
         login_account_rate_window_seconds=settings.LOGIN_ACCOUNT_RATE_WINDOW_SECONDS,
         login_pair_rate_limit=settings.LOGIN_PAIR_RATE_LIMIT,
         login_pair_rate_window_seconds=settings.LOGIN_PAIR_RATE_WINDOW_SECONDS,
+        email_verification_rate_limit=settings.EMAIL_VERIFICATION_RATE_LIMIT,
+        email_verification_rate_window_seconds=(
+            settings.EMAIL_VERIFICATION_RATE_WINDOW_SECONDS
+        ),
+        verification_token_lifetime_hours=(settings.VERIFICATION_TOKEN_LIFETIME_HOURS),
         refresh_token_cookie_name=settings.REFRESH_TOKEN_COOKIE_NAME,
         refresh_token_lifetime_days=settings.REFRESH_TOKEN_LIFETIME_DAYS,
         auth_cookie_path=settings.AUTH_COOKIE_PATH,

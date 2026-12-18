@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.shared.application.dto import TokenClaims
+from src.shared.application.dto import AccessScope, TokenClaims
 from src.users.application.dto.commands import RegisterUserCommand
 from src.users.application.exceptions import CompromisedPasswordError
 from src.users.application.handlers.command.register_user import (
@@ -130,6 +130,24 @@ class TestRegisterUserUseCaseSuccess:
 
         assert len(token_issuer.issued) == 2
         assert all(isinstance(c, TokenClaims) for c in token_issuer.issued)
+
+    async def test_issues_limited_scope_tokens(self) -> None:
+        token_issuer = FakeTokenIssuer()
+        handler = build_handler(
+            uow=FakeUsersUnitOfWork(),
+            password_hasher=FakePasswordHasher(),
+            compromised_checker=FakeCompromisedPasswordChecker(),
+            token_issuer=token_issuer,
+            token_hasher=FakeTokenHasher(),
+            event_dispatcher=FakeEventDispatcher(),
+        )
+
+        _ = await handler.execute(make_command())
+
+        assert [claims.scope for claims in token_issuer.issued] == [
+            AccessScope.LIMITED,
+            AccessScope.LIMITED,
+        ]
 
     async def test_commits_unit_of_work(self) -> None:
         uow = FakeUsersUnitOfWork()

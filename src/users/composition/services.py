@@ -4,11 +4,15 @@ from typing import Literal
 from httpx import AsyncClient
 
 from src.shared.infrastructure.signature_keys_provider import SignatureKeys
+from src.users.infrastructure.adapters.delivery import (
+    StubEmailVerificationDelivery,
+)
 from src.users.infrastructure.adapters.security import (
     Argon2idPasswordHasher,
     HibpCompromisedPasswordChecker,
     HmacSha256TokenHasher,
     JwtTokenIssuer,
+    SecretsVerificationTokenGenerator,
 )
 from src.users.presentation.http.services import AuthCookiesProvider
 
@@ -142,3 +146,27 @@ def build_token_hasher(*, hmac_secret_key: str) -> HmacSha256TokenHasher:
         Сервис HMAC-SHA256 хеширования сырых токенов.
     """
     return HmacSha256TokenHasher(secret_key=hmac_secret_key.encode("utf-8"))
+
+
+def build_verification_token_generator() -> SecretsVerificationTokenGenerator:
+    """Создать генератор открытых токенов подтверждения.
+
+    Returns
+    -------
+    SecretsVerificationTokenGenerator
+        Генератор криптостойких случайных значений токенов
+        подтверждения.
+    """
+    return SecretsVerificationTokenGenerator()
+
+
+def build_email_verification_delivery() -> StubEmailVerificationDelivery:
+    """Создать временную заглушку доставки письма подтверждения email.
+
+    Returns
+    -------
+    StubEmailVerificationDelivery
+        Заглушка порта доставки, не выполняющая фактическую отправку
+        и не сохраняющая открытое значение токена.
+    """
+    return StubEmailVerificationDelivery()

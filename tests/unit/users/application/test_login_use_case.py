@@ -4,7 +4,11 @@ from typing import override
 
 import pytest
 
-from src.shared.application.dto import RateLimitCheck, RateLimitDecision
+from src.shared.application.dto import (
+    AccessScope,
+    RateLimitCheck,
+    RateLimitDecision,
+)
 from src.shared.application.exceptions import (
     RateLimitExceededError,
     StorageUnavailableError,
@@ -90,6 +94,7 @@ async def seed_identity(
     username: Username = _DEFAULT_USERNAME,
     password: Password = _DEFAULT_PASSWORD,
     email: Email = _DEFAULT_EMAIL,
+    email_verified: bool = False,
 ) -> Identity:
     """Добавить в Unit of Work активную учётную запись."""
     identity = Identity.register(
@@ -97,6 +102,8 @@ async def seed_identity(
         password_hash=f"hash:{password.reveal()}",
         email=email,
     )
+    if email_verified:
+        identity.verify_email()
     await uow.identities.add(identity)
     return identity
 
@@ -158,6 +165,40 @@ class TestLoginUseCaseSuccess:
         assert result.refresh_token
         assert uow.commit_count == 1
         assert len(uow.sessions.added) == 1
+
+    async def test_issues_limited_scope_for_unverified_identity(self) -> None:
+        uow = FakeUsersUnitOfWork()
+        _ = await seed_identity(uow, email_verified=False)
+        token_issuer = FakeTokenIssuer()
+        handler = build_handler(
+            uow=uow,
+            rate_limiter=FakeRateLimiter(),
+            token_issuer=token_issuer,
+        )
+
+        _ = await handler.execute(make_command())
+
+        assert [claims.scope for claims in token_issuer.issued] == [
+            AccessScope.LIMITED,
+            AccessScope.LIMITED,
+        ]
+
+    async def test_issues_full_scope_for_verified_identity(self) -> None:
+        uow = FakeUsersUnitOfWork()
+        _ = await seed_identity(uow, email_verified=True)
+        token_issuer = FakeTokenIssuer()
+        handler = build_handler(
+            uow=uow,
+            rate_limiter=FakeRateLimiter(),
+            token_issuer=token_issuer,
+        )
+
+        _ = await handler.execute(make_command())
+
+        assert [claims.scope for claims in token_issuer.issued] == [
+            AccessScope.FULL,
+            AccessScope.FULL,
+        ]
 
 
 class TestLoginUseCaseFailures:

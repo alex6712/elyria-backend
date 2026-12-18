@@ -1,4 +1,8 @@
-from src.shared.application.exceptions import TokenRevokedError
+from src.shared.application.dto import AccessScope
+from src.shared.application.exceptions import (
+    InsufficientAccessScopeError,
+    TokenRevokedError,
+)
 from src.shared.application.ports.persistence import TokenBlacklist
 from src.shared.application.ports.security import TokenVerifier
 from src.shared.application.unset import is_set
@@ -75,6 +79,9 @@ class ChangeProfileCommandHandler:
             либо токен имеет некорректный формат.
         TokenRevokedError
             Если access-токен был отозван и находится в чёрном списке.
+        InsufficientAccessScopeError
+            Если access-токен предоставляет только ограниченную область
+            доступа.
         NothingToUpdateError
             Если объект с данными не содержит ни одного обновляемого поля.
         ProfileNotFoundError
@@ -88,6 +95,11 @@ class ChangeProfileCommandHandler:
 
         if await self._token_blacklist.is_revoked(claims.token_id):
             raise TokenRevokedError("Passed access token has been revoked.")
+
+        if claims.scope is not AccessScope.FULL:
+            raise InsufficientAccessScopeError(
+                "Access token does not grant full access."
+            )
 
         if not is_set(command.display_name) and not is_set(command.avatar_url):
             raise NothingToUpdateError(

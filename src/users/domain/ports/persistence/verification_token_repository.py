@@ -31,10 +31,17 @@ class VerificationTokenRepository(Protocol):
         token : VerificationToken
             Доменная сущность токена для сохранения.
 
+        Raises
+        ------
+        ActiveVerificationTokenExistsError
+            Если у учётной записи уже есть пригодный токен с тем же
+            назначением (конкурентный выпуск).
+
         Notes
         -----
         Реализация обязана гарантировать уникальность значения
-        ``token_hash``.
+        ``token_hash`` и единственность пригодного токена для пары
+        «учётная запись — назначение».
         """
         ...
 

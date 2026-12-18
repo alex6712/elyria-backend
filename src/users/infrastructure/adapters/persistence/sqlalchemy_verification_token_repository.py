@@ -2,11 +2,16 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import RowMapping, insert, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from src.users.domain.entities import VerificationToken
+from src.users.domain.exceptions import ActiveVerificationTokenExistsError
 from src.users.domain.value_objects import VerificationTokenPurpose
 from src.users.infrastructure.tables import verification_tokens_table
+from src.users.infrastructure.tables.verification_tokens import (
+    ACTIVE_VERIFICATION_TOKEN_UNIQUE_INDEX,
+)
 
 
 class SqlAlchemyVerificationTokenRepository:
@@ -40,19 +45,33 @@ class SqlAlchemyVerificationTokenRepository:
         ----------
         token : VerificationToken
             Доменная сущность токена для сохранения.
+
+        Raises
+        ------
+        ActiveVerificationTokenExistsError
+            Если у учётной записи уже есть пригодный токен с тем же
+            назначением (конкурентный выпуск).
         """
-        _ = await self._connection.execute(
-            insert(verification_tokens_table).values(
-                id=token.id,
-                identity_id=token.identity_id,
-                token_hash=token.token_hash,
-                purpose=token.purpose.value,
-                expires_at=token.expires_at,
-                used_at=token.used_at,
-                created_at=token.created_at,
-                updated_at=token.updated_at,
+        try:
+            _ = await self._connection.execute(
+                insert(verification_tokens_table).values(
+                    id=token.id,
+                    identity_id=token.identity_id,
+                    token_hash=token.token_hash,
+                    purpose=token.purpose.value,
+                    expires_at=token.expires_at,
+                    used_at=token.used_at,
+                    created_at=token.created_at,
+                    updated_at=token.updated_at,
+                )
             )
-        )
+        except IntegrityError as e:
+            if ACTIVE_VERIFICATION_TOKEN_UNIQUE_INDEX in str(e):
+                raise ActiveVerificationTokenExistsError(
+                    token.identity_id, token.purpose.value
+                ) from e
+
+            raise
 
     async def get_by_token_hash(self, token_hash: str) -> VerificationToken | None:
         """Получить токен подтверждения по хешу токена.

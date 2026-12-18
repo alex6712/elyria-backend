@@ -1,11 +1,24 @@
 from enum import Enum as PyEnum
 
-from sqlalchemy import Column, Enum, ForeignKey, Index, Table, UniqueConstraint
+from sqlalchemy import (
+    Column,
+    Enum,
+    ForeignKey,
+    Index,
+    Table,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.types import DateTime, String, Uuid
 
 from src.shared.infrastructure.columns import audit_columns, identifier_column
 from src.shared.infrastructure.metadata import metadata
 from src.users.domain.value_objects import VerificationTokenPurpose
+
+ACTIVE_VERIFICATION_TOKEN_UNIQUE_INDEX = (
+    "uq_verification_tokens_active_identity_purpose"
+)
+"""Имя частичного уникального индекса пригодных токенов подтверждения."""
 
 
 def _purpose_values(enum_cls: type[PyEnum]) -> list[str]:
@@ -69,6 +82,13 @@ verification_tokens_table = Table(
     UniqueConstraint("token_hash", name="uq_verification_tokens_token_hash"),
     Index("ix_verification_tokens_identity_id", "identity_id"),
     Index("ix_verification_tokens_expires_at", "expires_at"),
+    Index(
+        ACTIVE_VERIFICATION_TOKEN_UNIQUE_INDEX,
+        "identity_id",
+        "purpose",
+        unique=True,
+        postgresql_where=text("used_at IS NULL"),
+    ),
     comment="Токены подтверждения операций пользователей",
 )
 """Таблица токенов подтверждения операций пользователей.

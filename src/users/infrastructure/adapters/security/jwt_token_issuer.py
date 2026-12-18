@@ -54,6 +54,7 @@ class JwtTokenIssuer:
                 "iat": int(claims.issued_at.timestamp()),
                 "jti": str(claims.token_id),
                 "sid": str(claims.session_id),
+                "scope": claims.scope.value,
             },
             self._private_key,
             algorithm=self._algorithm,

@@ -1,6 +1,10 @@
 from uuid import UUID
 
-from src.shared.application.exceptions import TokenRevokedError
+from src.shared.application.dto import AccessScope
+from src.shared.application.exceptions import (
+    InsufficientAccessScopeError,
+    TokenRevokedError,
+)
 from src.shared.application.ports.persistence import TokenBlacklist
 from src.shared.application.ports.security import TokenVerifier
 from src.users.application.dto.queries import GetProfileQuery
@@ -70,6 +74,9 @@ class GetProfileQueryHandler:
             либо токен имеет некорректный формат.
         TokenRevokedError
             Если access-токен был отозван и находится в чёрном списке.
+        InsufficientAccessScopeError
+            Если access-токен предоставляет только ограниченную область
+            доступа.
         ProfileNotFoundError
             Если профиль запрашиваемой учётной записи не найден.
         """
@@ -77,6 +84,11 @@ class GetProfileQueryHandler:
 
         if await self._token_blacklist.is_revoked(claims.token_id):
             raise TokenRevokedError("Passed access token has been revoked.")
+
+        if claims.scope is not AccessScope.FULL:
+            raise InsufficientAccessScopeError(
+                "Access token does not grant full access."
+            )
 
         if query.profile_id is not None:
             return await self._get_by_profile_id(query.profile_id)

@@ -3,6 +3,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from src.shared.application.dto.access_scope import AccessScope
+
 
 class TokenClaims(BaseModel):
     """Утверждения, содержащиеся в токене аутентификации.
@@ -26,6 +28,8 @@ class TokenClaims(BaseModel):
         Идентификатор токена.
     session_id : UUID
         Идентификатор пользовательской сессии.
+    scope : AccessScope
+        Область доступа, предоставляемая токеном.
     """
 
     user_id: UUID
@@ -33,5 +37,6 @@ class TokenClaims(BaseModel):
     issued_at: datetime
     token_id: UUID
     session_id: UUID
+    scope: AccessScope
 
     model_config = ConfigDict(frozen=True)

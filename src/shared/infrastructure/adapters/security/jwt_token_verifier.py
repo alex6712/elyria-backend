@@ -70,7 +70,17 @@ class JwtTokenVerifier:
                 self._public_key,
                 algorithms=[self._algorithm],
                 issuer=self._issuer,
-                options={"require": ["iss", "sub", "exp", "iat", "jti", "sid"]},
+                options={
+                    "require": [
+                        "iss",
+                        "sub",
+                        "exp",
+                        "iat",
+                        "jti",
+                        "sid",
+                        "scope",
+                    ]
+                },
             )
         except jwt.ExpiredSignatureError as e:
             raise TokenExpiredError("Signature of passed token has expired.") from e
@@ -89,6 +99,7 @@ class JwtTokenVerifier:
                     "issued_at": payload["iat"],
                     "token_id": payload["jti"],
                     "session_id": payload["sid"],
+                    "scope": payload["scope"],
                 }
             )
         except ValidationError as e:

@@ -230,6 +230,31 @@ class InvalidVerificationTokenExpirationError(Exception):
         self.now = now
 
 
+class ActiveVerificationTokenExistsError(Exception):
+    """У учётной записи уже есть пригодный токен подтверждения.
+
+    Возникает при конкурентном выпуске токена, когда частичный
+    уникальный индекс запрещает существование более одного пригодного
+    токена для пары «учётная запись — назначение».
+
+    Parameters
+    ----------
+    identity_id : UUID
+        Идентификатор учётной записи, для которой обнаружен конфликт.
+    purpose : str
+        Назначение конфликтующего токена.
+    """
+
+    def __init__(self, identity_id: UUID, purpose: str) -> None:
+        super().__init__(
+            "Active verification token already exists: "
+            + f"identity_id={identity_id}, purpose={purpose}"
+        )
+
+        self.identity_id = identity_id
+        self.purpose = purpose
+
+
 class VerificationTokenExpiredError(Exception):
     """Непригодность токена подтверждения из-за истечения срока действия.
 
